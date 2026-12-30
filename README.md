@@ -1,29 +1,39 @@
-# Campus Connects API
+# CampusConnect
 
-A Flask API for campus events and event registrations, backed by Supabase.
+CampusConnect is a React event hub and Flask API backed by the existing Supabase `events`, `registrations`, and `users` tables. The interface supports attendee and organizer workspaces and follows the supplied Stitch design system.
 
-## API routes
+## Existing database fields used
 
-| Method | Route | Purpose |
-| --- | --- | --- |
-| `GET` | `/` | API status and route list |
-| `GET` | `/api/events` | List events |
-| `GET` | `/api/events/<event_id>` | Get one event |
-| `POST` | `/api/registrations` | Register a user for an event |
-| `GET` | `/api/me/registrations?user_id=<uuid>` | List a user's registrations |
-| `GET` | `/api/events/<event_id>/registrations` | List registrations for an event |
+- `events`: `id`, `title`, `capacity`, `status`, `organizer_id`
+- `registrations`: `id`, `event_id`, `user_id`, `created_at`
+- `users`: `id`, `email`, `role` (`attendee` or `organizer`)
+
+The application does not assume description, date, venue, category, or image columns that are absent from this schema.
+
+## Supabase setup
+
+Before using registrations or organizer edits/deletes, run [`backend/supabase/migrations/202612300001_event_workflows.sql`](backend/supabase/migrations/202612300001_event_workflows.sql) in the Supabase SQL Editor. The RPC functions take a row lock on the event while registering, deregistering, changing capacity/status, and deleting an event. This serializes simultaneous seat changes and prevents duplicate registrations and overbooking across API workers.
+
+Set `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` for the Flask backend. The publishable key is used only by the backend. Keep `.env` out of GitHub and do not use a service-role key in the browser.
 
 ## Run locally
 
-1. Use Python 3.13 and create a virtual environment in `backend`.
-2. Install dependencies with `pip install -r requirements.txt`.
-3. Copy `backend/.env.example` to `backend/.env` and fill in your Supabase project URL and publishable key.
-4. Start the development server with `python app.py` from the `backend` directory.
+1. Copy `backend/.env.example` to `backend/.env` and add the Supabase project URL and publishable key.
+2. In `backend`, create a Python 3.13 virtual environment, install `requirements.txt`, then run `python app.py`. The API listens on port `10000` by default.
+3. In `frontend`, run `npm ci`, copy `.env.example` to `.env.local` if needed, then run `npm run dev`.
+4. Vite proxies `/api` requests to `http://127.0.0.1:10000` during local development. Set `VITE_API_BASE_URL` to a deployed backend URL when running the frontend elsewhere.
 
-The API uses `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY`. Never commit `.env` or place service-role keys in browser-facing applications.
+## Render deployment
 
-## Deploy to Render
+The root `render.yaml` defines the Flask API and React static site. Create or sync a Render Blueprint and provide:
 
-The root `render.yaml` defines a Python web service rooted at `backend`. In Render, create a Blueprint from this repository, then provide `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` when prompted. Render installs `backend/requirements.txt` and starts the app with Gunicorn.
+- `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` for the API service.
+- `VITE_API_BASE_URL` for the frontend build, set to the public HTTPS URL of the Flask service.
 
-The `/` route is the configured health check. After deployment, use the service's `onrender.com` URL as the API base URL.
+The API's `/` route is its health check. The frontend polls the API every 15 seconds and refreshes on focus/visibility, so event counts and registration changes propagate without a Realtime setup.
+
+## Available actions
+
+Attendees can browse/search events, register, view registrations, and cancel registrations. Organizers can publish, edit, close/reopen, and delete their own events, and view applicant counts and the participant email roster.
+
+There is intentionally no authentication. The role switcher selects existing rows from `users`; user IDs supplied to the API are not proof of identity. Do not expose this unauthenticated application to sensitive or private participant data.
